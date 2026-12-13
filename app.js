@@ -67,6 +67,11 @@
   const state = load();
   const sel = { item: null, price: null, method: null };
   let payoutMethod = null;
+  let editingSaleId = null;   // set while an existing sale is loaded into Sell
+  let editingPayoutId = null; // set while an existing payment is loaded into Pay out
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  // a value that's switched off or removed must still be selectable when editing an old record
+  const withExtra = (list, extra) => (extra && !list.includes(extra) ? [...list, extra] : list);
   let cart = []; // lines added to the sale being entered
 
   // ---------- helpers ----------
@@ -133,7 +138,15 @@
   function renderSell() {
     if (!active("items").includes(sel.item)) sel.item = null;
     if (sel.price !== CUSTOM && !active("prices").includes(sel.price)) sel.price = null;
-    if (!active("methods").includes(sel.method)) sel.method = null;
+    const editing = editingSaleId && state.sales.find((s) => s.id === editingSaleId);
+    if (editingSaleId && !editing) resetSell(); // it was deleted meanwhile
+    const methods = withExtra(active("methods"), editing && editing.method);
+    if (!methods.includes(sel.method)) sel.method = null;
+    $("#edit-banner").classList.toggle("hidden", !editing);
+    if (editing) {
+      const no = state.sales.indexOf(editing) + 1;
+      $("#edit-banner-text").textContent = `Editing sale #${no} from ${fmtTime(editing.ts)}`;
+    }
 
     choiceButtons($("#item-buttons"), active("items"), sel.item, String, (v) => { sel.item = v; renderSell(); });
     const hidden = state.items.filter((v) => !isOn("items", v));
@@ -145,7 +158,7 @@
         renderSell();
         if (v === CUSTOM) $("#custom-price").focus();
       });
-    choiceButtons($("#method-buttons"), active("methods"), sel.method, String, (v) => { sel.method = v; renderSell(); });
+    choiceButtons($("#method-buttons"), methods, sel.method, String, (v) => { sel.method = v; renderSell(); });
 
     $("#custom-price-wrap").classList.toggle("hidden", sel.price !== CUSTOM);
     updateSummary();
@@ -182,9 +195,13 @@
     const rows = cart.map((l, i) => {
       const rm = el("button", { type: "button", className: "del", title: "Remove", textContent: "✕" });
       rm.addEventListener("click", () => { cart.splice(i, 1); renderSell(); });
+      const minus = el("button", { type: "button", className: "qty-btn", title: "One fewer", textContent: "−", disabled: l.qty <= 1 });
+      minus.addEventListener("click", () => { l.qty -= 1; renderSell(); });
+      const plus = el("button", { type: "button", className: "qty-btn", title: "One more", textContent: "+" });
+      plus.addEventListener("click", () => { l.qty += 1; renderSell(); });
       return el("li", null, [
         el("span", { textContent: describeLine(l) }),
-        el("span", null, [money(lineTotal(l)), " ", rm]),
+        el("span", { className: "line-actions" }, [minus, plus, " " + money(lineTotal(l)) + " ", rm]),
       ]);
     });
     if (p && cart.length) {
@@ -207,7 +224,8 @@
     $("#record").disabled = !ready;
     $("#add-line").disabled = !pendingLine();
     const total = lines.reduce((t, l) => t + lineTotal(l), 0);
-    $("#record").textContent = lines.length > 1 ? `Record sale (${lines.length} items, ${money(total)})` : "Record sale";
+    const verb = editingSaleId ? "Save changes" : "Record sale";
+    $("#record").textContent = lines.length > 1 ? `${verb} (${lines.length} items, ${money(total)})` : verb;
     if (!lines.length) {
       $("#sale-summary").textContent = "Pick an item and price.";
     } else if (!sel.method) {
@@ -235,27 +253,59 @@
   $("#record").addEventListener("click", () => {
     const lines = saleLines();
     if (!lines.length || !sel.method) return;
-    const sale = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      ts: new Date().toISOString(),
-      method: sel.method,
-      note: $("#note").value.trim(),
-      lines,
-    };
-    state.sales.push(sale);
+    const fields = { method: sel.method, note: $("#note").value.trim(), lines };
+    let sale = editingSaleId && state.sales.find((s) => s.id === editingSaleId);
+    const wasEdit = !!sale;
+    if (sale) {
+      Object.assign(sale, fields, { updatedAt: new Date().toISOString() });
+    } else {
+      sale = Object.assign({ id: newId(), ts: new Date().toISOString() }, fields);
+      state.sales.push(sale);
+    }
     save();
     requestPersist();
 
+    resetSell();
+    renderAll();
+
+    $("#flash").textContent = `${wasEdit ? "Saved" : "Recorded"} ${money(saleTotal(sale))} — ` +
+      (lines.length === 1 ? lines[0].item : `${lines.length} items`);
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => ($("#flash").textContent = ""), 2500);
+  });
+
+  function resetSell() {
+    editingSaleId = null;
     clearPick();
     cart = [];
     sel.method = null;
     $("#note").value = "";
-    renderAll();
+  }
 
-    $("#flash").textContent = `Recorded ${money(saleTotal(sale))} — ` +
-      (lines.length === 1 ? lines[0].item : `${lines.length} items`);
-    clearTimeout(flashTimer);
-    flashTimer = setTimeout(() => ($("#flash").textContent = ""), 2500);
+  function showTab(name) {
+    document.querySelector(`.tab[data-tab="${name}"]`).click();
+    window.scrollTo(0, 0);
+  }
+
+  function sellInProgress() {
+    return !editingSaleId && (cart.length > 0 || pendingLine() !== null);
+  }
+
+  function startEditSale(s) {
+    if (sellInProgress() && !confirm("Discard the sale you're entering on the Sell tab and edit this one?")) return;
+    resetSell();
+    editingSaleId = s.id;
+    cart = s.lines.map((l) => Object.assign({}, l));
+    sel.method = s.method;
+    $("#note").value = s.note || "";
+    renderSell();
+    showTab("sell");
+  }
+
+  $("#cancel-edit").addEventListener("click", () => {
+    resetSell();
+    renderSell();
+    showTab("sales");
   });
 
   // ---------- grid + totals ----------
@@ -333,7 +383,9 @@
             renderAll();
           }
         });
-        return el("tr", null, [
+        const ed = el("button", { className: "edit", title: "Edit sale", textContent: "✎" });
+        ed.addEventListener("click", () => startEditSale(s));
+        return el("tr", { className: s.id === editingSaleId ? "is-editing" : "" }, [
           el("td", { textContent: e.no }),
           el("td", { textContent: fmtTime(s.ts) }),
           el("td", { className: "items" }, s.lines.map((l) => el("div", { textContent: describeLine(l) }))),
@@ -341,7 +393,7 @@
           el("td", { textContent: s.method }),
           el("td", { textContent: s.note || "" }),
           el("td", { className: "num", textContent: money(e.running) }),
-          el("td", null, [del]),
+          el("td", null, [el("span", { className: "row-actions" }, [ed, del])]),
         ]);
       }
       const p = e.rec;
@@ -352,7 +404,9 @@
           renderAll();
         }
       });
-      return el("tr", { className: "payout" }, [
+      const ed = el("button", { className: "edit", title: "Edit payment", textContent: "✎" });
+      ed.addEventListener("click", () => startEditPayout(p));
+      return el("tr", { className: "payout" + (p.id === editingPayoutId ? " is-editing" : "") }, [
         el("td", { textContent: "Out" }),
         el("td", { textContent: fmtTime(p.ts) }),
         el("td", { className: "items", textContent: "Paid: " + (p.description || "—") }),
@@ -360,7 +414,7 @@
         el("td", { textContent: p.method }),
         el("td", { textContent: "" }),
         el("td", { className: "num", textContent: money(e.running) }),
-        el("td", null, [del]),
+        el("td", null, [el("span", { className: "row-actions" }, [ed, del])]),
       ]);
     });
     // newest first, so the latest entry is visible without scrolling
@@ -543,7 +597,7 @@
 
   function unexported() {
     const since = state.lastExportAt || "";
-    return [...state.sales, ...state.payouts].filter((s) => s.ts > since).sort((a, b) => (a.ts < b.ts ? -1 : 1));
+    return [...state.sales, ...state.payouts].filter((s) => (s.updatedAt || s.ts) > since).sort((a, b) => (a.ts < b.ts ? -1 : 1));
   }
 
   function ago(iso) {
@@ -655,8 +709,13 @@
 
   function renderPayout() {
     // default to Cash, since most payouts come out of the cash box
-    const methods = active("methods");
+    const editing = editingPayoutId && state.payouts.find((p) => p.id === editingPayoutId);
+    if (editingPayoutId && !editing) resetPayout();
+    const methods = withExtra(active("methods"), editing && editing.method);
     if (!methods.includes(payoutMethod)) payoutMethod = methods.find(isCash) || null;
+    $("#payout-edit-banner").classList.toggle("hidden", !editing);
+    if (editing) $("#payout-edit-text").textContent = `Editing payment from ${fmtTime(editing.ts)}`;
+    $("#record-payout").textContent = editing ? "Save changes" : "Record payment";
     choiceButtons($("#payout-methods"), methods, payoutMethod, String, (v) => { payoutMethod = v; renderPayout(); });
     const t = computeTotals();
     $("#payout-cash").textContent = money(t.cashOnHand);
@@ -671,7 +730,10 @@
     if (ready) {
       msg = `Pay ${money(amt)} via ${payoutMethod}`;
       if (isCash(payoutMethod)) {
-        const left = computeTotals().cashOnHand - amt;
+        // when editing, the old amount is already counted in cash on hand
+        const old = editingPayoutId && state.payouts.find((p) => p.id === editingPayoutId);
+        const back = old && isCash(old.method) ? old.amount : 0;
+        const left = computeTotals().cashOnHand + back - amt;
         msg += ` → cash on hand ${money(left)}` + (left < 0 ? " (more than you have!)" : "");
       }
     }
@@ -684,23 +746,46 @@
   $("#record-payout").addEventListener("click", () => {
     const amount = payoutAmount();
     if (amount === null || !payoutMethod) return;
-    const p = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-      ts: new Date().toISOString(),
-      amount,
-      method: payoutMethod,
-      description: $("#payout-desc").value.trim(),
-    };
-    state.payouts.push(p);
+    const fields = { amount, method: payoutMethod, description: $("#payout-desc").value.trim() };
+    let p = editingPayoutId && state.payouts.find((x) => x.id === editingPayoutId);
+    const wasEdit = !!p;
+    if (p) {
+      Object.assign(p, fields, { updatedAt: new Date().toISOString() });
+    } else {
+      p = Object.assign({ id: newId(), ts: new Date().toISOString() }, fields);
+      state.payouts.push(p);
+    }
     save();
     requestPersist();
+    resetPayout();
+    renderAll();
+    $("#payout-flash").textContent = `${wasEdit ? "Saved" : "Recorded"} payment of ${money(amount)}` + (p.description ? ` — ${p.description}` : "");
+    clearTimeout(payoutFlashTimer);
+    payoutFlashTimer = setTimeout(() => ($("#payout-flash").textContent = ""), 2500);
+  });
+
+  function resetPayout() {
+    editingPayoutId = null;
     $("#payout-amount").value = "";
     $("#payout-desc").value = "";
     payoutMethod = null;
-    renderAll();
-    $("#payout-flash").textContent = `Recorded payment of ${money(amount)}` + (p.description ? ` — ${p.description}` : "");
-    clearTimeout(payoutFlashTimer);
-    payoutFlashTimer = setTimeout(() => ($("#payout-flash").textContent = ""), 2500);
+  }
+
+  function startEditPayout(p) {
+    const busy = !editingPayoutId && ($("#payout-amount").value || $("#payout-desc").value);
+    if (busy && !confirm("Discard the payment you're entering on the Pay out tab and edit this one?")) return;
+    editingPayoutId = p.id;
+    $("#payout-amount").value = p.amount;
+    $("#payout-desc").value = p.description || "";
+    payoutMethod = p.method;
+    renderPayout();
+    showTab("payout");
+  }
+
+  $("#cancel-payout-edit").addEventListener("click", () => {
+    resetPayout();
+    renderPayout();
+    showTab("sales");
   });
 
   // ---------- go ----------

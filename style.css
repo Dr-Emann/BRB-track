@@ -139,7 +139,14 @@ tbody tr:last-child td { border-bottom: 0; }
   padding: 0.6rem 0.8rem; margin-bottom: 0.5rem;
 }
 .banner.hidden { display: none; }
+.banner.editing { background: #e6f2ec; border-color: var(--accent); font-weight: 600; justify-content: space-between; }
+.banner.editing button { background: var(--card); color: var(--ink); border: 1px solid var(--border); }
+.qty-btn { border: 1px solid var(--border); background: var(--card); border-radius: 6px; width: 2rem; height: 2rem; cursor: pointer; font-weight: 700; }
+.line-actions { display: flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
+.row-actions { display: flex; gap: 0.2rem; }
+.edit { background: none; border: 0; font-size: 1.05rem; cursor: pointer; }
 .banner button { border: 0; background: var(--accent); color: var(--accent-ink); padding: 0.4rem 0.8rem; cursor: pointer; }
 #restore { border: 1px solid var(--border); background: var(--card); padding: 0.6rem 1rem; cursor: pointer; }
 .safety { padding-left: 0; list-style: none; margin: 0.5rem 0; }
 .safety li { margin-bottom: 0.35rem; }
+tr.is-editing td { background: #e6f2ec; }

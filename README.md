@@ -6,7 +6,7 @@ A tiny sales tracker for a small booth/market business. Plain HTML, CSS and Java
 
 - **Sell** — tap an item, a price (or *Custom*) and optionally a quantity. For a sale with several items, tap *+ Add to sale* and pick the next one. Then choose the payment method and *Record sale* (whatever is still selected is included). Optional note.
 - **Pay out** — record money you spend (e.g. buying from another vendor): amount, what it was for, and how you paid (defaults to Cash). Cash payments come out of cash on hand.
-- **Sales** — every sale (with all its items) in a grid with a running total, plus totals by payment method, paid out, net, cash on hand (starting cash + cash sales − cash paid out), and *Export CSV* (one row per item; rows from the same sale share a `sale_no`; payments are `payout` rows with a negative amount). Payments show in the grid in red, and the running total is net of them.
+- **Sales** — every sale (with all its items) in a grid with a running total, plus totals by payment method, paid out, net, cash on hand (starting cash + cash sales − cash paid out), and *Export CSV* (one row per item; rows from the same sale share a `sale_no`; payments are `payout` rows with a negative amount). Payments show in the grid in red, and the running total is net of them. Tap ✎ on any row to edit it (it opens in the Sell or Pay out tab with *Save changes* / *Cancel edit*), or ✕ to delete it.
 - **Setup** — edit the items, prices and payment methods (tap *On/Off* to hide one for now, e.g. sold out of pots today, without deleting it); set the starting cash balance; clear all sales to start a new event.
 
 ## Keeping your data safe

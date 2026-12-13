@@ -28,6 +28,10 @@
     <!-- ENTRY -->
     <section id="sell" class="panel active">
       <div id="backup-banner" class="banner hidden"></div>
+      <div id="edit-banner" class="banner editing hidden">
+        <span id="edit-banner-text"></span>
+        <button id="cancel-edit" type="button">Cancel edit</button>
+      </div>
       <h2>Item</h2>
       <div id="item-buttons" class="choices"></div>
       <p id="hidden-items" class="muted small"></p>
@@ -62,6 +66,10 @@
 
     <!-- PAY OUT -->
     <section id="payout" class="panel">
+      <div id="payout-edit-banner" class="banner editing hidden">
+        <span id="payout-edit-text"></span>
+        <button id="cancel-payout-edit" type="button">Cancel edit</button>
+      </div>
       <p class="muted">Money you spend, e.g. buying from another vendor. Payments made with cash come out of cash on hand.</p>
       <p>Cash on hand now: <strong id="payout-cash"></strong></p>
 
