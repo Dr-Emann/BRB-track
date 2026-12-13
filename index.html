@@ -18,6 +18,7 @@
     <h1>BRB Sales</h1>
     <nav>
       <button class="tab active" data-tab="sell">Sell</button>
+      <button class="tab" data-tab="payout">Pay out</button>
       <button class="tab" data-tab="sales">Sales</button>
       <button class="tab" data-tab="setup">Setup</button>
     </nav>
@@ -58,6 +59,29 @@
       <div id="flash" class="flash"></div>
     </section>
 
+    <!-- PAY OUT -->
+    <section id="payout" class="panel">
+      <p class="muted">Money you spend, e.g. buying from another vendor. Payments made with cash come out of cash on hand.</p>
+      <p>Cash on hand now: <strong id="payout-cash"></strong></p>
+
+      <h2>Amount</h2>
+      <div class="row">
+        <label>$ <input id="payout-amount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00"></label>
+      </div>
+
+      <h2>What for</h2>
+      <div class="row">
+        <input id="payout-desc" class="grow" type="text" placeholder="e.g. Mugs from the pottery booth">
+      </div>
+
+      <h2>Paid with</h2>
+      <div id="payout-methods" class="choices"></div>
+
+      <div id="payout-summary" class="summary"></div>
+      <button id="record-payout" class="danger big">Record payment</button>
+      <div id="payout-flash" class="flash"></div>
+    </section>
+
     <!-- GRID -->
     <section id="sales" class="panel">
       <div id="totals" class="totals"></div>
@@ -69,7 +93,7 @@
         <table id="sales-table">
           <thead>
             <tr>
-              <th>#</th><th>Time</th><th>Items</th>
+              <th>#</th><th>Time</th><th>Items / paid for</th>
               <th class="num">Total</th><th>Method</th><th>Note</th><th class="num">Running</th><th></th>
             </tr>
           </thead>
@@ -125,7 +149,7 @@
 
       <h2>Danger zone</h2>
       <p class="muted">Export your CSV first — this cannot be undone.</p>
-      <button id="clear-sales" class="danger">Clear all sales</button>
+      <button id="clear-sales" class="danger">Clear all sales &amp; payments</button>
     </section>
   </main>
 

@@ -10,6 +10,7 @@
     methods: ["Cash", "Venmo", "Cash App", "PayPal", "Zelle"],
     startingCash: 0,
     sales: [],
+    payouts: [], // money paid out: { id, ts, amount, method, description }
     lastExportAt: null, // ISO time of the last CSV export or backup download
   };
 
@@ -31,6 +32,7 @@
   function normalize(data) {
     const d = Object.assign(structuredClone(DEFAULTS), data);
     d.sales = d.sales.map(normalizeSale);
+    if (!Array.isArray(d.payouts)) d.payouts = [];
     return d;
   }
 
@@ -61,12 +63,16 @@
 
   const state = load();
   const sel = { item: null, price: null, method: null };
+  let payoutMethod = null;
   let cart = []; // lines added to the sale being entered
 
   // ---------- helpers ----------
 
   const $ = (s) => document.querySelector(s);
-  const money = (n) => "$" + (Math.round(n * 100) / 100).toFixed(2);
+  const money = (n) => {
+    const r = Math.round(n * 100) / 100;
+    return (r < 0 ? "−$" : "$") + Math.abs(r).toFixed(2);
+  };
   const round2 = (n) => Math.round(n * 100) / 100;
   const isCash = (m) => m.trim().toLowerCase() === "cash";
   const lineTotal = (l) => l.price * l.qty;
@@ -255,55 +261,104 @@
       total += st;
       byMethod.set(s.method, (byMethod.get(s.method) || 0) + st);
     }
-    let cashSales = 0;
+    const outByMethod = new Map();
+    let paidOut = 0;
+    for (const p of state.payouts) {
+      paidOut += p.amount;
+      outByMethod.set(p.method, (outByMethod.get(p.method) || 0) + p.amount);
+      if (!byMethod.has(p.method)) byMethod.set(p.method, 0);
+    }
+    let cashSales = 0, cashOut = 0;
     byMethod.forEach((v, m) => { if (isCash(m)) cashSales += v; });
-    return { total, byMethod, cashSales, cashOnHand: state.startingCash + cashSales };
+    outByMethod.forEach((v, m) => { if (isCash(m)) cashOut += v; });
+    return {
+      total, byMethod, outByMethod, paidOut, net: total - paidOut,
+      cashSales, cashOut, cashOnHand: state.startingCash + cashSales - cashOut,
+    };
   }
 
-  function stat(label, value, cls) {
+  function stat(label, value, cls, sub) {
     return el("div", { className: "stat " + (cls || "") }, [
       el("div", { className: "label", textContent: label }),
       el("div", { className: "value", textContent: value }),
+      ...(sub ? [el("div", { className: "sub", textContent: sub })] : []),
     ]);
+  }
+
+  // sales and payouts in time order, each with the running net total after it
+  function ledger() {
+    const entries = [
+      ...state.sales.map((s, i) => ({ kind: "sale", ts: s.ts, rec: s, no: i + 1, amount: saleTotal(s) })),
+      ...state.payouts.map((p) => ({ kind: "payout", ts: p.ts, rec: p, amount: -p.amount })),
+    ].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+    let running = 0;
+    for (const e of entries) e.running = running = round2(running + e.amount);
+    return entries;
   }
 
   function renderSales() {
     const t = computeTotals();
     const stats = [
       stat(`Total sales (${state.sales.length})`, money(t.total), "main"),
-      stat("Cash on hand", money(t.cashOnHand)),
+      stat("Cash on hand", money(t.cashOnHand), "",
+        t.cashOut ? `start ${money(state.startingCash)} + ${money(t.cashSales)} − ${money(t.cashOut)} paid` : ""),
     ];
-    t.byMethod.forEach((v, m) => stats.push(stat(m, money(v))));
+    if (state.payouts.length) {
+      stats.push(stat(`Paid out (${state.payouts.length})`, money(t.paidOut), "out"));
+      stats.push(stat("Net (sales − paid out)", money(t.net)));
+    }
+    t.byMethod.forEach((v, m) => {
+      const out = t.outByMethod.get(m) || 0;
+      stats.push(stat(m, money(v), "", out ? `${money(out)} paid out` : ""));
+    });
     stats.push(stat("Starting cash", money(state.startingCash)));
     $("#totals").replaceChildren(...stats);
 
-    let running = 0;
-    const rows = state.sales.map((s, i) => {
-      const st = saleTotal(s);
-      running += st;
-      const del = el("button", { className: "del", title: "Delete sale", textContent: "✕" });
+    const rows = ledger().map((e) => {
+      const del = el("button", { className: "del", title: "Delete", textContent: "✕" });
+      if (e.kind === "sale") {
+        const s = e.rec;
+        del.addEventListener("click", () => {
+          const what = s.lines.map(describeLine).join(", ");
+          if (confirm(`Delete sale #${e.no}: ${what} (${money(e.amount)})?`)) {
+            state.sales = state.sales.filter((x) => x.id !== s.id);
+            save();
+            renderAll();
+          }
+        });
+        return el("tr", null, [
+          el("td", { textContent: e.no }),
+          el("td", { textContent: fmtTime(s.ts) }),
+          el("td", { className: "items" }, s.lines.map((l) => el("div", { textContent: describeLine(l) }))),
+          el("td", { className: "num", textContent: money(e.amount) }),
+          el("td", { textContent: s.method }),
+          el("td", { textContent: s.note || "" }),
+          el("td", { className: "num", textContent: money(e.running) }),
+          el("td", null, [del]),
+        ]);
+      }
+      const p = e.rec;
       del.addEventListener("click", () => {
-        const what = s.lines.map(describeLine).join(", ");
-        if (confirm(`Delete sale #${i + 1}: ${what} (${money(st)})?`)) {
-          state.sales = state.sales.filter((x) => x.id !== s.id);
+        if (confirm(`Delete payment of ${money(p.amount)} (${p.description || "no description"})?`)) {
+          state.payouts = state.payouts.filter((x) => x.id !== p.id);
           save();
           renderAll();
         }
       });
-      return el("tr", null, [
-        el("td", { textContent: i + 1 }),
-        el("td", { textContent: fmtTime(s.ts) }),
-        el("td", { className: "items" }, s.lines.map((l) => el("div", { textContent: describeLine(l) }))),
-        el("td", { className: "num", textContent: money(st) }),
-        el("td", { textContent: s.method }),
-        el("td", { textContent: s.note || "" }),
-        el("td", { className: "num", textContent: money(running) }),
+      return el("tr", { className: "payout" }, [
+        el("td", { textContent: "Out" }),
+        el("td", { textContent: fmtTime(p.ts) }),
+        el("td", { className: "items", textContent: "Paid: " + (p.description || "—") }),
+        el("td", { className: "num", textContent: "−" + money(p.amount) }),
+        el("td", { textContent: p.method }),
+        el("td", { textContent: "" }),
+        el("td", { className: "num", textContent: money(e.running) }),
         el("td", null, [del]),
       ]);
     });
-    // newest first, so the latest sale is visible without scrolling
+    // newest first, so the latest entry is visible without scrolling
     $("#sales-table tbody").replaceChildren(...rows.reverse());
-    $("#no-sales").classList.toggle("hidden", state.sales.length > 0);
+    $("#no-sales").classList.toggle("hidden", rows.length > 0);
   }
 
   // ---------- CSV ----------
@@ -315,21 +370,33 @@
 
   function buildCsv() {
     // one row per item; rows of the same sale share sale_no
-    const lines = [["sale_no", "timestamp", "item", "qty", "price", "line_total", "sale_total", "method", "note", "running_total"]];
+    // payouts are rows with type "payout" and a negative line_total
+    const lines = [["type", "sale_no", "timestamp", "item", "qty", "price", "line_total", "sale_total", "method", "note", "running_total"]];
     let running = 0;
-    state.sales.forEach((s, i) => {
-      const st = round2(saleTotal(s));
-      for (const l of s.lines) {
-        const lt = round2(lineTotal(l));
-        running = round2(running + lt);
-        lines.push([i + 1, s.ts, l.item, l.qty, l.price.toFixed(2), lt.toFixed(2), st.toFixed(2), s.method, s.note, running.toFixed(2)]);
+    for (const e of ledger()) {
+      if (e.kind === "sale") {
+        const s = e.rec;
+        const st = round2(e.amount);
+        for (const l of s.lines) {
+          const lt = round2(lineTotal(l));
+          running = round2(running + lt);
+          lines.push(["sale", e.no, s.ts, l.item, l.qty, l.price.toFixed(2), lt.toFixed(2), st.toFixed(2), s.method, s.note, running.toFixed(2)]);
+        }
+      } else {
+        const p = e.rec;
+        running = round2(running - p.amount);
+        const amt = (-p.amount).toFixed(2);
+        lines.push(["payout", "", p.ts, p.description, "", "", amt, amt, p.method, "", running.toFixed(2)]);
       }
-    });
+    }
     const t = computeTotals();
     lines.push([]);
     lines.push(["summary"]);
     lines.push(["total sales", round2(t.total).toFixed(2)]);
-    t.byMethod.forEach((v, m) => lines.push([m, round2(v).toFixed(2)]));
+    lines.push(["paid out", round2(t.paidOut).toFixed(2)]);
+    lines.push(["net", round2(t.net).toFixed(2)]);
+    t.byMethod.forEach((v, m) => lines.push([`${m} received`, round2(v).toFixed(2)]));
+    t.outByMethod.forEach((v, m) => lines.push([`${m} paid out`, round2(v).toFixed(2)]));
     lines.push(["starting cash", round2(state.startingCash).toFixed(2)]);
     lines.push(["cash on hand", round2(t.cashOnHand).toFixed(2)]);
     return lines.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
@@ -438,11 +505,12 @@
   });
 
   $("#clear-sales").addEventListener("click", () => {
-    if (!state.sales.length) return;
+    if (!state.sales.length && !state.payouts.length) return;
     const un = unexported().length;
     const warn = un ? `\n\n${un} of them have NOT been exported yet.` : "";
-    if (!confirm(`Delete all ${state.sales.length} sales? This cannot be undone.${warn}`)) return;
+    if (!confirm(`Delete all ${state.sales.length} sales and ${state.payouts.length} payments? This cannot be undone.${warn}`)) return;
     state.sales = [];
+    state.payouts = [];
     save();
     renderAll();
   });
@@ -451,7 +519,7 @@
 
   function unexported() {
     const since = state.lastExportAt || "";
-    return state.sales.filter((s) => s.ts > since);
+    return [...state.sales, ...state.payouts].filter((s) => s.ts > since).sort((a, b) => (a.ts < b.ts ? -1 : 1));
   }
 
   function ago(iso) {
@@ -485,8 +553,8 @@
     const last = state.lastExportAt ? `Last export ${ago(state.lastExportAt)}.` : "Never exported.";
 
     $("#export-status").textContent = un.length
-      ? `${un.length} sale${un.length === 1 ? "" : "s"} not exported yet`
-      : (state.sales.length ? "All sales exported ✓" : "");
+      ? `${un.length} entr${un.length === 1 ? "y" : "ies"} not exported yet`
+      : (state.sales.length || state.payouts.length ? "All exported ✓" : "");
 
     const oldest = un.length ? new Date(un[0].ts).getTime() : Date.now();
     const remind = un.length >= REMIND_AFTER_COUNT || (un.length && Date.now() - oldest > REMIND_AFTER_MS);
@@ -494,7 +562,7 @@
     banner.classList.toggle("hidden", !remind);
     if (remind) {
       banner.replaceChildren(
-        el("span", { textContent: `${un.length} sale${un.length === 1 ? "" : "s"} not backed up. ${last} ` }),
+        el("span", { textContent: `${un.length} entr${un.length === 1 ? "y" : "ies"} not backed up. ${last} ` }),
         Object.assign(el("button", { type: "button", textContent: "Export CSV now" }), {
           onclick: () => $("#export").click(),
         })
@@ -513,7 +581,7 @@
         ? "⚠ Not installed. In Safari tap Share → Add to Home Screen. Otherwise Safari may delete the data after 7 days without a visit."
         : "⚠ Not installed. Use your browser menu → Install app / Add to Home screen so the data is kept and it works offline.";
     $("#last-export-status").textContent = (un.length ? "⚠ " : "✓ ") + last +
-      (un.length ? ` ${un.length} sale${un.length === 1 ? "" : "s"} since then.` : "");
+      (un.length ? ` ${un.length} entr${un.length === 1 ? "y" : "ies"} since then.` : "");
   }
 
   $("#backup").addEventListener("click", () => {
@@ -539,7 +607,8 @@
       return;
     }
     const msg = `Restore backup from ${data.lastExportAt ? new Date(data.lastExportAt).toLocaleString() : "unknown date"}?\n\n` +
-      `It has ${data.sales.length} sales. This REPLACES everything here (currently ${state.sales.length} sales).`;
+      `It has ${data.sales.length} sales and ${(data.payouts || []).length} payments. ` +
+      `This REPLACES everything here (currently ${state.sales.length} sales, ${state.payouts.length} payments).`;
     if (!confirm(msg)) return;
     Object.assign(state, normalize(data));
     save();
@@ -553,10 +622,67 @@
     ["items", "prices", "methods"].forEach(renderEditList);
   }
 
+  // ---------- pay out ----------
+
+  function payoutAmount() {
+    const v = parseFloat($("#payout-amount").value);
+    return isFinite(v) && v > 0 ? round2(v) : null;
+  }
+
+  function renderPayout() {
+    // default to Cash, since most payouts come out of the cash box
+    if (!state.methods.includes(payoutMethod)) payoutMethod = state.methods.find(isCash) || null;
+    choiceButtons($("#payout-methods"), state.methods, payoutMethod, String, (v) => { payoutMethod = v; renderPayout(); });
+    const t = computeTotals();
+    $("#payout-cash").textContent = money(t.cashOnHand);
+    updatePayoutSummary();
+  }
+
+  function updatePayoutSummary() {
+    const amt = payoutAmount();
+    const ready = amt !== null && payoutMethod;
+    $("#record-payout").disabled = !ready;
+    let msg = "Enter an amount and how you paid.";
+    if (ready) {
+      msg = `Pay ${money(amt)} via ${payoutMethod}`;
+      if (isCash(payoutMethod)) {
+        const left = computeTotals().cashOnHand - amt;
+        msg += ` → cash on hand ${money(left)}` + (left < 0 ? " (more than you have!)" : "");
+      }
+    }
+    $("#payout-summary").textContent = msg;
+  }
+
+  $("#payout-amount").addEventListener("input", updatePayoutSummary);
+
+  let payoutFlashTimer;
+  $("#record-payout").addEventListener("click", () => {
+    const amount = payoutAmount();
+    if (amount === null || !payoutMethod) return;
+    const p = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      ts: new Date().toISOString(),
+      amount,
+      method: payoutMethod,
+      description: $("#payout-desc").value.trim(),
+    };
+    state.payouts.push(p);
+    save();
+    requestPersist();
+    $("#payout-amount").value = "";
+    $("#payout-desc").value = "";
+    payoutMethod = null;
+    renderAll();
+    $("#payout-flash").textContent = `Recorded payment of ${money(amount)}` + (p.description ? ` — ${p.description}` : "");
+    clearTimeout(payoutFlashTimer);
+    payoutFlashTimer = setTimeout(() => ($("#payout-flash").textContent = ""), 2500);
+  });
+
   // ---------- go ----------
 
   function renderAll() {
     renderSell();
+    renderPayout();
     renderSales();
     renderSetup();
   }

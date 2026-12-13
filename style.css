@@ -91,6 +91,9 @@ input { padding: 0.6rem; border: 1px solid var(--border); font-size: 1rem; }
 .cart li:last-child { border-bottom: 0; }
 .cart li.pending { color: var(--muted); font-style: italic; }
 .cart .subtotal { font-weight: 600; }
+tr.payout td { color: var(--danger); background: #fdf3f3; }
+.stat .sub { font-size: 0.75rem; color: var(--muted); }
+.stat.out .value { color: var(--danger); }
 td.items { white-space: normal; min-width: 11rem; }
 .summary { margin-top: 1rem; font-size: 1.1rem; min-height: 1.5em; }
 .flash { text-align: center; margin-top: 0.5rem; color: var(--accent); font-weight: 600; min-height: 1.5em; }
