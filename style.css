@@ -113,3 +113,14 @@ tbody tr:last-child td { border-bottom: 0; }
 .edit-list button.remove { background: none; color: var(--danger); }
 .add-form input { flex: 1; min-width: 0; }
 .add-form button { background: var(--accent); color: var(--accent-ink); }
+
+.banner {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;
+  background: #fff4d6; border: 1px solid #e8c66a; border-radius: 10px;
+  padding: 0.6rem 0.8rem; margin-bottom: 0.5rem;
+}
+.banner.hidden { display: none; }
+.banner button { border: 0; background: var(--accent); color: var(--accent-ink); padding: 0.4rem 0.8rem; cursor: pointer; }
+#restore { border: 1px solid var(--border); background: var(--card); padding: 0.6rem 1rem; cursor: pointer; }
+.safety { padding-left: 0; list-style: none; margin: 0.5rem 0; }
+.safety li { margin-bottom: 0.35rem; }

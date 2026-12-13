@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>BRB Sales Tracker</title>
+  <meta name="theme-color" content="#2f7d5b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="BRB Sales">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -19,6 +26,7 @@
   <main>
     <!-- ENTRY -->
     <section id="sell" class="panel active">
+      <div id="backup-banner" class="banner hidden"></div>
       <h2>Item</h2>
       <div id="item-buttons" class="choices"></div>
 
@@ -46,6 +54,7 @@
       <div id="totals" class="totals"></div>
       <div class="row">
         <button id="export" class="primary">Export CSV</button>
+        <span id="export-status" class="muted"></span>
       </div>
       <div class="table-wrap">
         <table id="sales-table">
@@ -90,6 +99,20 @@
         <input type="text" placeholder="New payment method" required>
         <button type="submit">Add</button>
       </form>
+
+      <h2>Keep your data safe</h2>
+      <p class="muted">Sales are saved only in this browser on this device.</p>
+      <ul class="safety">
+        <li id="persist-status"></li>
+        <li id="install-status"></li>
+        <li id="last-export-status"></li>
+      </ul>
+      <div class="row">
+        <button id="backup" class="primary">Download full backup</button>
+        <button id="restore">Restore from backup…</button>
+        <input id="restore-file" type="file" accept=".json,application/json" class="hidden">
+      </div>
+      <p class="muted">A backup holds your items, prices, payment methods, starting cash and all sales. Restore it on another phone or after browser data is cleared.</p>
 
       <h2>Danger zone</h2>
       <p class="muted">Export your CSV first — this cannot be undone.</p>

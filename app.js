@@ -10,7 +10,13 @@
     methods: ["Cash", "Venmo", "Cash App", "PayPal", "Zelle"],
     startingCash: 0,
     sales: [],
+    lastExportAt: null, // ISO time of the last CSV export or backup download
   };
+
+  // Remind to export when sales have gone unexported this long (Safari can
+  // wipe site data after ~7 days without a visit).
+  const REMIND_AFTER_MS = 6 * 60 * 60 * 1000;
+  const REMIND_AFTER_COUNT = 15;
 
   // ---------- state ----------
 
@@ -24,8 +30,19 @@
     return structuredClone(DEFAULTS);
   }
 
+  let saveFailed = false;
   function save() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      saveFailed = false;
+    } catch (e) {
+      console.error("Could not save", e);
+      if (!saveFailed) {
+        alert("Could not save to this browser (storage full or blocked, e.g. private browsing). " +
+          "Export your CSV now so nothing is lost.");
+      }
+      saveFailed = true;
+    }
   }
 
   const state = load();
@@ -131,6 +148,7 @@
     };
     state.sales.push(sale);
     save();
+    requestPersist();
 
     sel.item = null;
     sel.price = null;
@@ -232,16 +250,29 @@
     return lines.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
   }
 
-  $("#export").addEventListener("click", () => {
-    const blob = new Blob([buildCsv()], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const d = new Date();
-    const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    const a = el("a", { href: url, download: `brb-sales-${stamp}.csv` });
+  function download(text, filename, type) {
+    const url = URL.createObjectURL(new Blob([text], { type }));
+    const a = el("a", { href: url, download: filename });
     document.body.append(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function dateStamp() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }
+
+  function markExported() {
+    state.lastExportAt = new Date().toISOString();
+    save();
+    renderAll();
+  }
+
+  $("#export").addEventListener("click", () => {
+    download(buildCsv(), `brb-sales-${dateStamp()}.csv`, "text/csv;charset=utf-8");
+    markExported();
   });
 
   // ---------- setup ----------
@@ -323,13 +354,116 @@
 
   $("#clear-sales").addEventListener("click", () => {
     if (!state.sales.length) return;
-    if (!confirm(`Delete all ${state.sales.length} sales? This cannot be undone.`)) return;
+    const un = unexported().length;
+    const warn = un ? `\n\n${un} of them have NOT been exported yet.` : "";
+    if (!confirm(`Delete all ${state.sales.length} sales? This cannot be undone.${warn}`)) return;
     state.sales = [];
     save();
     renderAll();
   });
 
+  // ---------- data safety ----------
+
+  function unexported() {
+    const since = state.lastExportAt || "";
+    return state.sales.filter((s) => s.ts > since);
+  }
+
+  function ago(iso) {
+    const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+    if (mins < 1) return "just now";
+    if (mins < 60) return `${mins} min ago`;
+    const hrs = Math.round(mins / 60);
+    if (hrs < 48) return `${hrs} hr ago`;
+    return `${Math.round(hrs / 24)} days ago`;
+  }
+
+  let persistState = "unknown"; // "yes" | "no" | "unsupported" | "unknown"
+  async function requestPersist() {
+    if (!navigator.storage || !navigator.storage.persist) { persistState = "unsupported"; return renderSafety(); }
+    try {
+      let ok = await navigator.storage.persisted();
+      if (!ok) ok = await navigator.storage.persist();
+      persistState = ok ? "yes" : "no";
+    } catch (e) {
+      persistState = "unsupported";
+    }
+    renderSafety();
+  }
+
+  function isInstalled() {
+    return window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  }
+
+  function renderSafety() {
+    const un = unexported();
+    const last = state.lastExportAt ? `Last export ${ago(state.lastExportAt)}.` : "Never exported.";
+
+    $("#export-status").textContent = un.length
+      ? `${un.length} sale${un.length === 1 ? "" : "s"} not exported yet`
+      : (state.sales.length ? "All sales exported ✓" : "");
+
+    const oldest = un.length ? new Date(un[0].ts).getTime() : Date.now();
+    const remind = un.length >= REMIND_AFTER_COUNT || (un.length && Date.now() - oldest > REMIND_AFTER_MS);
+    const banner = $("#backup-banner");
+    banner.classList.toggle("hidden", !remind);
+    if (remind) {
+      banner.replaceChildren(
+        el("span", { textContent: `${un.length} sale${un.length === 1 ? "" : "s"} not backed up. ${last} ` }),
+        Object.assign(el("button", { type: "button", textContent: "Export CSV now" }), {
+          onclick: () => $("#export").click(),
+        })
+      );
+    }
+
+    $("#persist-status").textContent = {
+      yes: "✓ Browser will keep this data (persistent storage granted).",
+      no: "⚠ Browser may clear this data when space runs low. Installing the app helps.",
+      unsupported: "⚠ This browser can't guarantee it keeps the data. Export regularly.",
+      unknown: "Checking storage…",
+    }[persistState];
+    $("#install-status").textContent = isInstalled()
+      ? "✓ Running as an installed app."
+      : /iPhone|iPad|iPod/.test(navigator.userAgent)
+        ? "⚠ Not installed. In Safari tap Share → Add to Home Screen. Otherwise Safari may delete the data after 7 days without a visit."
+        : "⚠ Not installed. Use your browser menu → Install app / Add to Home screen so the data is kept and it works offline.";
+    $("#last-export-status").textContent = (un.length ? "⚠ " : "✓ ") + last +
+      (un.length ? ` ${un.length} sale${un.length === 1 ? "" : "s"} since then.` : "");
+  }
+
+  $("#backup").addEventListener("click", () => {
+    const data = Object.assign({}, state, { lastExportAt: new Date().toISOString() });
+    const backup = { app: "brb-track", version: 1, exportedAt: data.lastExportAt, data };
+    download(JSON.stringify(backup, null, 2), `brb-backup-${dateStamp()}.json`, "application/json");
+    markExported();
+  });
+
+  $("#restore").addEventListener("click", () => $("#restore-file").click());
+  $("#restore-file").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    let data;
+    try {
+      const parsed = JSON.parse(await file.text());
+      data = parsed && parsed.app === "brb-track" ? parsed.data : null;
+      if (!data || !Array.isArray(data.sales) || !Array.isArray(data.items) ||
+          !Array.isArray(data.prices) || !Array.isArray(data.methods)) throw new Error("bad file");
+    } catch (err) {
+      alert("That file isn't a BRB backup.");
+      return;
+    }
+    const msg = `Restore backup from ${data.lastExportAt ? new Date(data.lastExportAt).toLocaleString() : "unknown date"}?\n\n` +
+      `It has ${data.sales.length} sales. This REPLACES everything here (currently ${state.sales.length} sales).`;
+    if (!confirm(msg)) return;
+    Object.assign(state, structuredClone(DEFAULTS), data);
+    save();
+    renderAll();
+    alert("Backup restored.");
+  });
+
   function renderSetup() {
+    renderSafety();
     $("#starting-cash-display").textContent = money(state.startingCash);
     ["items", "prices", "methods"].forEach(renderEditList);
   }
@@ -350,4 +484,11 @@
   });
 
   renderAll();
+  requestPersist();
+  // refresh "x min ago" text and reminder banner
+  setInterval(renderSafety, 60 * 1000);
+
+  if ("serviceWorker" in navigator && location.protocol !== "file:") {
+    navigator.serviceWorker.register("sw.js").catch((e) => console.warn("Service worker failed", e));
+  }
 })();
