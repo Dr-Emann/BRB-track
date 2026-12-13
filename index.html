@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BRB Sales Tracker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>BRB Sales</h1>
+    <nav>
+      <button class="tab active" data-tab="sell">Sell</button>
+      <button class="tab" data-tab="sales">Sales</button>
+      <button class="tab" data-tab="setup">Setup</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- ENTRY -->
+    <section id="sell" class="panel active">
+      <h2>Item</h2>
+      <div id="item-buttons" class="choices"></div>
+
+      <h2>Price</h2>
+      <div id="price-buttons" class="choices"></div>
+      <div id="custom-price-wrap" class="hidden">
+        <label>Custom price $ <input id="custom-price" type="number" min="0" step="0.01" inputmode="decimal"></label>
+      </div>
+
+      <h2>Payment</h2>
+      <div id="method-buttons" class="choices"></div>
+
+      <div class="row">
+        <label>Qty <input id="qty" type="number" min="1" step="1" value="1" inputmode="numeric"></label>
+        <label class="grow">Note <input id="note" type="text" placeholder="optional"></label>
+      </div>
+
+      <div id="sale-summary" class="summary"></div>
+      <button id="record" class="primary big">Record sale</button>
+      <div id="flash" class="flash"></div>
+    </section>
+
+    <!-- GRID -->
+    <section id="sales" class="panel">
+      <div id="totals" class="totals"></div>
+      <div class="row">
+        <button id="export" class="primary">Export CSV</button>
+      </div>
+      <div class="table-wrap">
+        <table id="sales-table">
+          <thead>
+            <tr>
+              <th>#</th><th>Time</th><th>Item</th><th class="num">Qty</th><th class="num">Price</th>
+              <th class="num">Total</th><th>Method</th><th>Note</th><th class="num">Running</th><th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p id="no-sales" class="muted">No sales yet.</p>
+    </section>
+
+    <!-- SETUP -->
+    <section id="setup" class="panel">
+      <h2>Starting cash</h2>
+      <p class="muted">Current: <strong id="starting-cash-display"></strong></p>
+      <div class="row">
+        <input id="starting-cash" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Amount">
+        <button id="set-starting-cash" class="primary">Set</button>
+      </div>
+
+      <h2>Items</h2>
+      <ul id="items-list" class="edit-list"></ul>
+      <form class="row add-form" data-list="items">
+        <input type="text" placeholder="New item" required>
+        <button type="submit">Add</button>
+      </form>
+
+      <h2>Prices</h2>
+      <ul id="prices-list" class="edit-list"></ul>
+      <form class="row add-form" data-list="prices">
+        <input type="number" min="0" step="0.01" placeholder="New price" required>
+        <button type="submit">Add</button>
+      </form>
+
+      <h2>Payment methods</h2>
+      <ul id="methods-list" class="edit-list"></ul>
+      <form class="row add-form" data-list="methods">
+        <input type="text" placeholder="New payment method" required>
+        <button type="submit">Add</button>
+      </form>
+
+      <h2>Danger zone</h2>
+      <p class="muted">Export your CSV first — this cannot be undone.</p>
+      <button id="clear-sales" class="danger">Clear all sales</button>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
