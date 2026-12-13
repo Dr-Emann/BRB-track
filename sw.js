@@ -1,9 +1,10 @@
 // Offline support: network first (so updates show up right away),
 // falling back to the cached copy when there is no connection.
-const CACHE = "brb-track-v2";
+const CACHE = "brb-track-v3";
 const ASSETS = [
   "./", "index.html", "style.css", "app.js", "manifest.webmanifest",
   "icons/icon.svg", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
+  "icons/icon-maskable-512.png", "icons/favicon-32.png",
 ];
 
 self.addEventListener("install", (e) => {

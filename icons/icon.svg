@@ -1,4 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="96" fill="#2f7d5b"/>
-  <text x="256" y="340" font-family="Arial, Helvetica, sans-serif" font-size="300" font-weight="bold" text-anchor="middle" fill="#fff">$</text>
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3c9670"/><stop offset="1" stop-color="#27694c"/></linearGradient></defs>
+  <rect width="512" height="512" rx="112" fill="url(#g)"/>
+  <g>
+    <path d="M196 196 V172 a60 60 0 0 1 120 0 V196" fill="none" stroke="#fff" stroke-width="26" stroke-linecap="round"/>
+    <path d="M140 188 H372 a12 12 0 0 1 12 11 L398 404 a22 22 0 0 1 -22 24 H136 a22 22 0 0 1 -22 -24 L128 199 a12 12 0 0 1 12 -11 Z" fill="#fff"/>
+    <g fill="none" stroke="#2f7d5b" stroke-width="24" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M256 236 V392"/>
+      <path d="M298 268 C290 254 274 248 256 248 C232 248 216 260 216 278 C216 318 298 302 298 344 C298 364 280 378 256 378 C234 378 218 370 210 354"/>
+    </g>
+  </g>
 </svg>
