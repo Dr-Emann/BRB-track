@@ -106,12 +106,22 @@
 
   // ---------- tabs ----------
 
+  // The open tab is kept in the URL (#tab=sales) so a refresh stays on it.
+  function activateTab(name) {
+    const btn = document.querySelector(`.tab[data-tab="${name}"]`);
+    if (!btn) return;
+    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === name));
+    history.replaceState(null, "", name === "sell" ? location.pathname + location.search : `#tab=${name}`);
+  }
+
   document.querySelectorAll(".tab").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
-      document.querySelectorAll(".panel").forEach((p) => p.classList.toggle("active", p.id === btn.dataset.tab));
-    });
+    btn.addEventListener("click", () => activateTab(btn.dataset.tab));
   });
+
+  const tabFromUrl = () => (location.hash.match(/^#tab=(\w+)$/) || [])[1];
+  if (tabFromUrl()) activateTab(tabFromUrl());
+  window.addEventListener("hashchange", () => tabFromUrl() && activateTab(tabFromUrl()));
 
   // ---------- entry ----------
 
