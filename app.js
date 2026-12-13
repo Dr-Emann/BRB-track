@@ -20,10 +20,24 @@
 
   // ---------- state ----------
 
+  // A sale is { id, ts, method, note, lines: [{ item, price, qty }] }.
+  // Older single-item sales stored item/price/qty on the sale itself.
+  function normalizeSale(s) {
+    if (Array.isArray(s.lines)) return s;
+    const { item, price, qty, ...rest } = s;
+    return Object.assign(rest, { lines: [{ item, price, qty: qty || 1 }] });
+  }
+
+  function normalize(data) {
+    const d = Object.assign(structuredClone(DEFAULTS), data);
+    d.sales = d.sales.map(normalizeSale);
+    return d;
+  }
+
   function load() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) return Object.assign(structuredClone(DEFAULTS), JSON.parse(raw));
+      if (raw) return normalize(JSON.parse(raw));
     } catch (e) {
       console.error("Could not read saved data", e);
     }
@@ -47,6 +61,7 @@
 
   const state = load();
   const sel = { item: null, price: null, method: null };
+  let cart = []; // lines added to the sale being entered
 
   // ---------- helpers ----------
 
@@ -54,6 +69,9 @@
   const money = (n) => "$" + (Math.round(n * 100) / 100).toFixed(2);
   const round2 = (n) => Math.round(n * 100) / 100;
   const isCash = (m) => m.trim().toLowerCase() === "cash";
+  const lineTotal = (l) => l.price * l.qty;
+  const saleTotal = (s) => s.lines.reduce((t, l) => t + lineTotal(l), 0);
+  const describeLine = (l) => `${l.qty} × ${l.item} @ ${money(l.price)}`;
 
   function el(tag, props, children) {
     const e = document.createElement(tag);
@@ -120,45 +138,109 @@
     updateSummary();
   }
 
-  function updateSummary() {
+  // the item currently picked but not yet added to the cart
+  function pendingLine() {
     const price = currentPrice();
-    const qty = currentQty();
-    const ready = sel.item && price !== null && sel.method;
-    $("#record").disabled = !ready;
-    $("#sale-summary").textContent = ready
-      ? `${qty} × ${sel.item} @ ${money(price)} = ${money(qty * price)} via ${sel.method}`
-      : "Pick an item, price, and payment method.";
+    return sel.item && price !== null ? { item: sel.item, price: round2(price), qty: currentQty() } : null;
   }
+
+  function mergeLine(lines, line) {
+    const same = lines.find((l) => l.item === line.item && l.price === line.price);
+    if (same) same.qty += line.qty;
+    else lines.push(Object.assign({}, line));
+    return lines;
+  }
+
+  function saleLines() {
+    const lines = cart.map((l) => Object.assign({}, l));
+    const p = pendingLine();
+    return p ? mergeLine(lines, p) : lines;
+  }
+
+  function clearPick() {
+    sel.item = null;
+    sel.price = null;
+    $("#qty").value = 1;
+    $("#custom-price").value = "";
+  }
+
+  function renderCart() {
+    const p = pendingLine();
+    const rows = cart.map((l, i) => {
+      const rm = el("button", { type: "button", className: "del", title: "Remove", textContent: "✕" });
+      rm.addEventListener("click", () => { cart.splice(i, 1); renderSell(); });
+      return el("li", null, [
+        el("span", { textContent: describeLine(l) }),
+        el("span", null, [money(lineTotal(l)), " ", rm]),
+      ]);
+    });
+    if (p && cart.length) {
+      rows.push(el("li", { className: "pending" }, [
+        el("span", { textContent: describeLine(p) + " (not added yet — included when you record)" }),
+        el("span", { textContent: money(lineTotal(p)) }),
+      ]));
+    }
+    if (cart.length) {
+      const total = saleLines().reduce((t, l) => t + lineTotal(l), 0);
+      rows.push(el("li", { className: "subtotal" }, [el("span", { textContent: "Total" }), el("span", { textContent: money(total) })]));
+    }
+    $("#cart-lines").replaceChildren(...rows);
+    $("#cart").classList.toggle("hidden", cart.length === 0);
+  }
+
+  function updateSummary() {
+    const lines = saleLines();
+    const ready = lines.length > 0 && sel.method;
+    $("#record").disabled = !ready;
+    $("#add-line").disabled = !pendingLine();
+    const total = lines.reduce((t, l) => t + lineTotal(l), 0);
+    $("#record").textContent = lines.length > 1 ? `Record sale (${lines.length} items, ${money(total)})` : "Record sale";
+    if (!lines.length) {
+      $("#sale-summary").textContent = "Pick an item and price.";
+    } else if (!sel.method) {
+      $("#sale-summary").textContent = `${money(total)} — pick a payment method.`;
+    } else {
+      $("#sale-summary").textContent = lines.length === 1
+        ? `${describeLine(lines[0])} = ${money(total)} via ${sel.method}`
+        : `${lines.length} items = ${money(total)} via ${sel.method}`;
+    }
+    renderCart();
+  }
+
+  $("#add-line").addEventListener("click", () => {
+    const p = pendingLine();
+    if (!p) return;
+    mergeLine(cart, p);
+    clearPick();
+    renderSell();
+  });
 
   $("#custom-price").addEventListener("input", updateSummary);
   $("#qty").addEventListener("input", updateSummary);
 
   let flashTimer;
   $("#record").addEventListener("click", () => {
-    const price = currentPrice();
-    if (!sel.item || price === null || !sel.method) return;
+    const lines = saleLines();
+    if (!lines.length || !sel.method) return;
     const sale = {
       id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
       ts: new Date().toISOString(),
-      item: sel.item,
-      price: round2(price),
-      qty: currentQty(),
       method: sel.method,
       note: $("#note").value.trim(),
+      lines,
     };
     state.sales.push(sale);
     save();
     requestPersist();
 
-    sel.item = null;
-    sel.price = null;
+    clearPick();
+    cart = [];
     sel.method = null;
-    $("#qty").value = 1;
     $("#note").value = "";
-    $("#custom-price").value = "";
     renderAll();
 
-    $("#flash").textContent = `Recorded ${money(sale.price * sale.qty)} — ${sale.item}`;
+    $("#flash").textContent = `Recorded ${money(saleTotal(sale))} — ` +
+      (lines.length === 1 ? lines[0].item : `${lines.length} items`);
     clearTimeout(flashTimer);
     flashTimer = setTimeout(() => ($("#flash").textContent = ""), 2500);
   });
@@ -169,9 +251,9 @@
     const byMethod = new Map(state.methods.map((m) => [m, 0]));
     let total = 0;
     for (const s of state.sales) {
-      const line = s.price * s.qty;
-      total += line;
-      byMethod.set(s.method, (byMethod.get(s.method) || 0) + line);
+      const st = saleTotal(s);
+      total += st;
+      byMethod.set(s.method, (byMethod.get(s.method) || 0) + st);
     }
     let cashSales = 0;
     byMethod.forEach((v, m) => { if (isCash(m)) cashSales += v; });
@@ -197,11 +279,12 @@
 
     let running = 0;
     const rows = state.sales.map((s, i) => {
-      const line = s.price * s.qty;
-      running += line;
+      const st = saleTotal(s);
+      running += st;
       const del = el("button", { className: "del", title: "Delete sale", textContent: "✕" });
       del.addEventListener("click", () => {
-        if (confirm(`Delete sale #${i + 1}: ${s.qty} × ${s.item} (${money(line)})?`)) {
+        const what = s.lines.map(describeLine).join(", ");
+        if (confirm(`Delete sale #${i + 1}: ${what} (${money(st)})?`)) {
           state.sales = state.sales.filter((x) => x.id !== s.id);
           save();
           renderAll();
@@ -210,10 +293,8 @@
       return el("tr", null, [
         el("td", { textContent: i + 1 }),
         el("td", { textContent: fmtTime(s.ts) }),
-        el("td", { textContent: s.item }),
-        el("td", { className: "num", textContent: s.qty }),
-        el("td", { className: "num", textContent: money(s.price) }),
-        el("td", { className: "num", textContent: money(line) }),
+        el("td", { className: "items" }, s.lines.map((l) => el("div", { textContent: describeLine(l) }))),
+        el("td", { className: "num", textContent: money(st) }),
         el("td", { textContent: s.method }),
         el("td", { textContent: s.note || "" }),
         el("td", { className: "num", textContent: money(running) }),
@@ -233,13 +314,17 @@
   }
 
   function buildCsv() {
-    const lines = [["timestamp", "item", "qty", "price", "total", "method", "note", "running_total"]];
+    // one row per item; rows of the same sale share sale_no
+    const lines = [["sale_no", "timestamp", "item", "qty", "price", "line_total", "sale_total", "method", "note", "running_total"]];
     let running = 0;
-    for (const s of state.sales) {
-      const line = round2(s.price * s.qty);
-      running = round2(running + line);
-      lines.push([s.ts, s.item, s.qty, s.price.toFixed(2), line.toFixed(2), s.method, s.note, running.toFixed(2)]);
-    }
+    state.sales.forEach((s, i) => {
+      const st = round2(saleTotal(s));
+      for (const l of s.lines) {
+        const lt = round2(lineTotal(l));
+        running = round2(running + lt);
+        lines.push([i + 1, s.ts, l.item, l.qty, l.price.toFixed(2), lt.toFixed(2), st.toFixed(2), s.method, s.note, running.toFixed(2)]);
+      }
+    });
     const t = computeTotals();
     lines.push([]);
     lines.push(["summary"]);
@@ -456,7 +541,7 @@
     const msg = `Restore backup from ${data.lastExportAt ? new Date(data.lastExportAt).toLocaleString() : "unknown date"}?\n\n` +
       `It has ${data.sales.length} sales. This REPLACES everything here (currently ${state.sales.length} sales).`;
     if (!confirm(msg)) return;
-    Object.assign(state, structuredClone(DEFAULTS), data);
+    Object.assign(state, normalize(data));
     save();
     renderAll();
     alert("Backup restored.");
