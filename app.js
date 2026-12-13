@@ -10,6 +10,8 @@
     methods: ["Cash", "Venmo", "Cash App", "PayPal", "Zelle"],
     startingCash: 0,
     sales: [],
+    // values switched off for now: hidden from Sell / Pay out but kept for later
+    disabled: { items: [], prices: [], methods: [] },
     payouts: [], // money paid out: { id, ts, amount, method, description }
     lastExportAt: null, // ISO time of the last CSV export or backup download
   };
@@ -33,6 +35,7 @@
     const d = Object.assign(structuredClone(DEFAULTS), data);
     d.sales = d.sales.map(normalizeSale);
     if (!Array.isArray(d.payouts)) d.payouts = [];
+    d.disabled = Object.assign({ items: [], prices: [], methods: [] }, d.disabled);
     return d;
   }
 
@@ -75,6 +78,8 @@
   };
   const round2 = (n) => Math.round(n * 100) / 100;
   const isCash = (m) => m.trim().toLowerCase() === "cash";
+  const isOn = (list, v) => !state.disabled[list].includes(v);
+  const active = (list) => state[list].filter((v) => isOn(list, v));
   const lineTotal = (l) => l.price * l.qty;
   const saleTotal = (s) => s.lines.reduce((t, l) => t + lineTotal(l), 0);
   const describeLine = (l) => `${l.qty} × ${l.item} @ ${money(l.price)}`;
@@ -126,19 +131,21 @@
   }
 
   function renderSell() {
-    if (!state.items.includes(sel.item)) sel.item = null;
-    if (sel.price !== CUSTOM && !state.prices.includes(sel.price)) sel.price = null;
-    if (!state.methods.includes(sel.method)) sel.method = null;
+    if (!active("items").includes(sel.item)) sel.item = null;
+    if (sel.price !== CUSTOM && !active("prices").includes(sel.price)) sel.price = null;
+    if (!active("methods").includes(sel.method)) sel.method = null;
 
-    choiceButtons($("#item-buttons"), state.items, sel.item, String, (v) => { sel.item = v; renderSell(); });
-    choiceButtons($("#price-buttons"), [...state.prices, CUSTOM], sel.price,
+    choiceButtons($("#item-buttons"), active("items"), sel.item, String, (v) => { sel.item = v; renderSell(); });
+    const hidden = state.items.filter((v) => !isOn("items", v));
+    $("#hidden-items").textContent = hidden.length ? `Off today: ${hidden.join(", ")} (turn back on in Setup)` : "";
+    choiceButtons($("#price-buttons"), [...active("prices"), CUSTOM], sel.price,
       (v) => (v === CUSTOM ? "Custom" : money(v)),
       (v) => {
         sel.price = v;
         renderSell();
         if (v === CUSTOM) $("#custom-price").focus();
       });
-    choiceButtons($("#method-buttons"), state.methods, sel.method, String, (v) => { sel.method = v; renderSell(); });
+    choiceButtons($("#method-buttons"), active("methods"), sel.method, String, (v) => { sel.method = v; renderSell(); });
 
     $("#custom-price-wrap").classList.toggle("hidden", sel.price !== CUSTOM);
     updateSummary();
@@ -452,6 +459,8 @@
         if (nv === null || nv === v) { input.value = v; return; }
         if (values.includes(nv)) { alert("That already exists."); input.value = v; return; }
         values[i] = nv;
+        const off = state.disabled[listName];
+        if (off.includes(v)) off.splice(off.indexOf(v), 1, nv);
         if (listName === "prices") values.sort((a, b) => a - b);
         save();
         renderAll();
@@ -469,10 +478,25 @@
       rm.addEventListener("click", () => {
         if (!confirm(`Remove "${listName === "prices" ? money(v) : v}"? (Past sales are kept.)`)) return;
         values.splice(i, 1);
+        state.disabled[listName] = state.disabled[listName].filter((x) => x !== v);
         save();
         renderAll();
       });
-      const li = el("li", null, [input]);
+      const on = isOn(listName, v);
+      const toggle = el("button", {
+        type: "button",
+        className: "toggle " + (on ? "on" : "off"),
+        textContent: on ? "On" : "Off",
+        title: on ? "Showing — tap to hide for now" : "Hidden — tap to show again",
+      });
+      toggle.addEventListener("click", () => {
+        const off = state.disabled[listName];
+        if (on) off.push(v);
+        else off.splice(off.indexOf(v), 1);
+        save();
+        renderAll();
+      });
+      const li = el("li", { className: on ? "" : "is-off" }, [toggle, input]);
       if (listName !== "prices") li.append(up);
       li.append(rm);
       return li;
@@ -631,8 +655,9 @@
 
   function renderPayout() {
     // default to Cash, since most payouts come out of the cash box
-    if (!state.methods.includes(payoutMethod)) payoutMethod = state.methods.find(isCash) || null;
-    choiceButtons($("#payout-methods"), state.methods, payoutMethod, String, (v) => { payoutMethod = v; renderPayout(); });
+    const methods = active("methods");
+    if (!methods.includes(payoutMethod)) payoutMethod = methods.find(isCash) || null;
+    choiceButtons($("#payout-methods"), methods, payoutMethod, String, (v) => { payoutMethod = v; renderPayout(); });
     const t = computeTotals();
     $("#payout-cash").textContent = money(t.cashOnHand);
     updatePayoutSummary();

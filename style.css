@@ -123,6 +123,12 @@ tbody tr:last-child td { border-bottom: 0; }
 .edit-list li { display: flex; gap: 0.5rem; margin-bottom: 0.4rem; }
 .edit-list input { flex: 1; min-width: 0; }
 .edit-list button { background: #eee; }
+.edit-list button.toggle { min-width: 3.2rem; font-weight: 600; }
+.edit-list button.toggle.on { background: var(--accent); color: var(--accent-ink); }
+.edit-list button.toggle.off { background: #ccc; color: #555; }
+.edit-list li.is-off input { color: var(--muted); text-decoration: line-through; background: #f0f0f0; }
+.small { font-size: 0.85rem; margin: 0.4rem 0 0; }
+.small:empty { display: none; }
 .edit-list button.remove { background: none; color: var(--danger); }
 .add-form input { flex: 1; min-width: 0; }
 .add-form button { background: var(--accent); color: var(--accent-ink); }
