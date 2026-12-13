@@ -12,6 +12,7 @@
     sales: [],
     // values switched off for now: hidden from Sell / Pay out but kept for later
     disabled: { items: [], prices: [], methods: [] },
+    defaultPrices: {}, // item name -> price picked automatically when the item is tapped
     payouts: [], // money paid out: { id, ts, amount, method, description }
     lastExportAt: null, // ISO time of the last CSV export or backup download
   };
@@ -36,6 +37,7 @@
     d.sales = d.sales.map(normalizeSale);
     if (!Array.isArray(d.payouts)) d.payouts = [];
     d.disabled = Object.assign({ items: [], prices: [], methods: [] }, d.disabled);
+    if (!d.defaultPrices || typeof d.defaultPrices !== "object") d.defaultPrices = {};
     return d;
   }
 
@@ -148,13 +150,16 @@
       $("#edit-banner-text").textContent = `Editing sale #${no} from ${fmtTime(editing.ts)}`;
     }
 
-    choiceButtons($("#item-buttons"), active("items"), sel.item, String, (v) => { sel.item = v; renderSell(); });
+    choiceButtons($("#item-buttons"), active("items"), sel.item,
+      (v) => (v in state.defaultPrices ? `${v} · ${money(state.defaultPrices[v])}` : v),
+      (v) => { sel.item = v; applyDefaultPrice(v); renderSell(); });
     const hidden = state.items.filter((v) => !isOn("items", v));
     $("#hidden-items").textContent = hidden.length ? `Off today: ${hidden.join(", ")} (turn back on in Setup)` : "";
     choiceButtons($("#price-buttons"), [...active("prices"), CUSTOM], sel.price,
       (v) => (v === CUSTOM ? "Custom" : money(v)),
       (v) => {
         sel.price = v;
+        priceWasAuto = false;
         renderSell();
         if (v === CUSTOM) $("#custom-price").focus();
       });
@@ -162,6 +167,24 @@
 
     $("#custom-price-wrap").classList.toggle("hidden", sel.price !== CUSTOM);
     updateSummary();
+  }
+
+  // pre-select the item's default price; any other price can still be tapped
+  let priceWasAuto = false; // the current price came from an item default, not a tap
+  function applyDefaultPrice(item) {
+    if (!(item in state.defaultPrices)) {
+      if (priceWasAuto) { sel.price = null; $("#custom-price").value = ""; }
+      priceWasAuto = false;
+      return;
+    }
+    priceWasAuto = true;
+    const dp = state.defaultPrices[item];
+    if (active("prices").includes(dp)) {
+      sel.price = dp;
+    } else {
+      sel.price = CUSTOM;
+      $("#custom-price").value = dp.toFixed(2);
+    }
   }
 
   // the item currently picked but not yet added to the cart
@@ -186,6 +209,7 @@
   function clearPick() {
     sel.item = null;
     sel.price = null;
+    priceWasAuto = false;
     $("#qty").value = 1;
     $("#custom-price").value = "";
   }
@@ -515,6 +539,10 @@
         values[i] = nv;
         const off = state.disabled[listName];
         if (off.includes(v)) off.splice(off.indexOf(v), 1, nv);
+        if (listName === "items" && v in state.defaultPrices) {
+          state.defaultPrices[nv] = state.defaultPrices[v];
+          delete state.defaultPrices[v];
+        }
         if (listName === "prices") values.sort((a, b) => a - b);
         save();
         renderAll();
@@ -533,6 +561,7 @@
         if (!confirm(`Remove "${listName === "prices" ? money(v) : v}"? (Past sales are kept.)`)) return;
         values.splice(i, 1);
         state.disabled[listName] = state.disabled[listName].filter((x) => x !== v);
+        if (listName === "items") delete state.defaultPrices[v];
         save();
         renderAll();
       });
@@ -551,6 +580,23 @@
         renderAll();
       });
       const li = el("li", { className: on ? "" : "is-off" }, [toggle, input]);
+      if (listName === "items") {
+        const dp = el("input", {
+          type: "number", min: "0", step: "0.01", inputMode: "decimal",
+          className: "default-price", placeholder: "Price", title: "Default price (optional)",
+          value: v in state.defaultPrices ? state.defaultPrices[v] : "",
+        });
+        dp.addEventListener("change", () => {
+          const n = parseFloat(dp.value);
+          if (dp.value.trim() === "") delete state.defaultPrices[v];
+          else if (isFinite(n) && n >= 0) state.defaultPrices[v] = round2(n);
+          else { dp.value = state.defaultPrices[v] ?? ""; return; }
+          save();
+          renderAll();
+        });
+        dp.addEventListener("keydown", (e) => { if (e.key === "Enter") dp.blur(); });
+        li.append(dp);
+      }
       if (listName !== "prices") li.append(up);
       li.append(rm);
       return li;

@@ -123,6 +123,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .edit-list li { display: flex; gap: 0.5rem; margin-bottom: 0.4rem; }
 .edit-list input { flex: 1; min-width: 0; }
 .edit-list button { background: #eee; }
+.edit-list input.default-price { flex: 0 0 5.5rem; }
 .edit-list button.toggle { min-width: 3.2rem; font-weight: 600; }
 .edit-list button.toggle.on { background: var(--accent); color: var(--accent-ink); }
 .edit-list button.toggle.off { background: #ccc; color: #555; }
